@@ -4,88 +4,57 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using B3Monitor.Services;
+using B3Monitor.Builders;
 
-if (!ArgumentParser.TryParseInputs(
-            args, 
-            out string ticker, 
-            out decimal sellPrice, 
-            out decimal buyPrice
-    )){
-    Console.WriteLine("Usage: dotnet run <ticker> <sellPrice> <buyPrice>");
-    Console.WriteLine("Example: dotnet run PETR4 32.15 30.00");
+if (!ArgumentParser.TryParseInputs(args, out string ticker, out decimal sell, out decimal buy)) {
+    Console.WriteLine("Usage: dotnet run <ticker> <sell> <buy>");
     return;
 }
 
 IConfiguration config = new ConfigurationBuilder()
-    .SetBasePath(Directory.GetCurrentDirectory()) 
-    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
+    .SetBasePath(Directory.GetCurrentDirectory())
+    .AddJsonFile("appsettings.json", optional: false)
     .Build();
-
-string host = config["EmailSettings:SmtpServer"] ?? "";
-int port = int.Parse(config["EmailSettings:Port"] ?? "587");
-string user = config["EmailSettings:Username"] ?? "";
-string pass = config["EmailSettings:Password"] ?? "";
-string recipient = config["EmailSettings:RecipientEmail"] ?? "";
 
 using HttpClient httpClient = new HttpClient();
 StockApiService stockService = new StockApiService(httpClient);
-var emailService = new EmailService(host, port, user, pass);
 
-if (!int.TryParse(config["StockSettings:IntervalMinutes"], out int intervalMinutes)) {
-    intervalMinutes = 1; 
-}
-TimeSpan delay = TimeSpan.FromMinutes(intervalMinutes);
+var emailService = new EmailBuilder()
+    .WithSmtpServer(config["EmailSettings:SmtpServer"])
+    .WithPort(int.Parse(config["EmailSettings:Port"] ?? "587"))
+    .WithCredentials(config["EmailSettings:Username"], config["EmailSettings:Password"])
+    .WithDefaultRecipient(config["EmailSettings:RecipientEmail"])
+    .Build();
 
 MonitorState currentState = MonitorState.None;
+int interval = int.Parse(config["StockSettings:IntervalInMinutes"] ?? "1");
+TimeSpan delay = TimeSpan.FromMinutes(interval);
 
-Console.WriteLine($"\nStarting B3 Monitor for {ticker}...");
-Console.WriteLine($"Monitoring every {intervalMinutes} minute(s). Press Ctrl+C to stop.\n");
+Console.WriteLine($"\n🚀 Monitoring {ticker}... [Ctrl+C to Stop]\n");
 
-while (true)
-{
-    string timestamp = DateTime.Now.ToString("HH:mm:ss");
+while (true) {
+    string time = DateTime.Now.ToString("HH:mm:ss");
 
-    try 
-    {
+    try {
         var price = await stockService.GetPriceAsync(ticker);
 
         if (price != null) {
-            Console.WriteLine($"[{timestamp}] {ticker}: R$ {price:F2}");
+            Console.WriteLine($"[{time}] {ticker}: R$ {price:F2} | State: {currentState}");
 
-            if (price >= sellPrice) {
-                if (currentState != MonitorState.SellAlertSent){
-                    Console.WriteLine("📈 Sell condition reached!");
-                    emailService.SendAlert(recipient, ticker, (decimal)price, "SELL");
-                    currentState = MonitorState.SellAlertSent;
-                } else {
-                    Console.WriteLine("Price still high for sell, but alert was already sent.");
-                }
-            }
-            else if (price <= buyPrice) {
-                if (currentState != MonitorState.BuyAlertSent){
-                    Console.WriteLine("📉 Buy condition reached!");
-                    emailService.SendAlert(recipient, ticker, (decimal)price, "BUY");
-                    currentState = MonitorState.BuyAlertSent;
-                }
-                else {
-                    Console.WriteLine("Price still low for buy, but alert was already sent.");
-                }
-            }
-            else {
-                Console.WriteLine("⏳ No action needed.");
+            if (price >= sell && currentState != MonitorState.SellAlertSent) {
+                emailService.SendAlert(ticker, (decimal)price, "SELL");
+                currentState = MonitorState.SellAlertSent;
+            } else if (price <= buy && currentState != MonitorState.BuyAlertSent) {
+                emailService.SendAlert(ticker, (decimal)price, "BUY");
+                currentState = MonitorState.BuyAlertSent;
+            } else if (price > buy && price < sell && currentState != MonitorState.None) {
+                Console.WriteLine("✅ Price stabilized. Resetting monitor.");
+                currentState = MonitorState.None;
             }
         }
-        else {
-            Console.WriteLine($"[{timestamp}] ⚠️ Failed to fetch price for {ticker}.");
-        }
+    } catch (Exception ex) {
+        Console.WriteLine($"\n[{time}] ❌ ERROR: {ex.Message}");
     }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"\n[{timestamp}] ❌ ERROR: {ex.Message}");
-        Console.WriteLine("Retrying in the next cycle...\n");
-    }
-
-    Console.WriteLine("");
 
     await Task.Delay(delay);
 }
