@@ -14,6 +14,7 @@ public class StockApiService {
         try {
             var url = $"https://brapi.dev/api/quote/{ticker}";
             
+            // GetFromJsonAsync function make the API request
             var response = await _httpClient.GetFromJsonAsync<BrapiResponse>(url);
 
             return response?.Results?[0]?.RegularMarketPrice;
