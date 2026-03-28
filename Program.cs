@@ -36,6 +36,8 @@ if (!int.TryParse(config["StockSettings:IntervalMinutes"], out int intervalMinut
 }
 TimeSpan delay = TimeSpan.FromMinutes(intervalMinutes);
 
+MonitorState currentState = MonitorState.None;
+
 Console.WriteLine($"\nStarting B3 Monitor for {ticker}...");
 Console.WriteLine($"Monitoring every {intervalMinutes} minute(s). Press Ctrl+C to stop.\n");
 
@@ -51,12 +53,23 @@ while (true)
             Console.WriteLine($"[{timestamp}] {ticker}: R$ {price:F2}");
 
             if (price >= sellPrice) {
-                Console.WriteLine("📈 Sell condition reached!");
-                emailService.SendAlert(recipient, ticker, (decimal)price, "SELL");
+                if (currentState != MonitorState.SellAlertSent){
+                    Console.WriteLine("📈 Sell condition reached!");
+                    emailService.SendAlert(recipient, ticker, (decimal)price, "SELL");
+                    currentState = MonitorState.SellAlertSent;
+                } else {
+                    Console.WriteLine("Price still high for sell, but alert was already sent.");
+                }
             }
             else if (price <= buyPrice) {
-                Console.WriteLine("📉 Buy condition reached!");
-                emailService.SendAlert(recipient, ticker, (decimal)price, "BUY");
+                if (currentState != MonitorState.BuyAlertSent){
+                    Console.WriteLine("📉 Buy condition reached!");
+                    emailService.SendAlert(recipient, ticker, (decimal)price, "BUY");
+                    currentState = MonitorState.BuyAlertSent;
+                }
+                else {
+                    Console.WriteLine("Price still low for buy, but alert was already sent.");
+                }
             }
             else {
                 Console.WriteLine("⏳ No action needed.");
