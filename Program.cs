@@ -1,26 +1,27 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging; // This is the crucial one
+using Microsoft.Extensions.Logging;
 using B3Monitor.Services;
 using B3Monitor.Builders;
+using B3Monitor.Models;
 
-if (!ArgumentParser.TryParseInputs(args, out string ticker, out decimal sell, out decimal buy)) {
+// 1. Parse multiple stocks: dotnet run PETR4 35.00 32.00 VALE3 90.00 85.00
+if (!ArgumentParser.TryParseInputs(args, out List<MonitorSettings> monitorList)) {
     return;
 }
 
 var builder = Host.CreateApplicationBuilder(args);
 
-// Filter the noisy .NET system logs
+// 2. Logging filters to keep the terminal clean
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
 builder.Logging.AddFilter("System", LogLevel.Warning);
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 
-builder.Configuration["StockSettings:Ticker"] = ticker;
-builder.Configuration["StockSettings:SellPrice"] = sell.ToString();
-builder.Configuration["StockSettings:BuyPrice"] = buy.ToString();
+// 3. Register the list of stocks as a Singleton so the Worker can "ask" for it
+builder.Services.AddSingleton(monitorList);
 
 builder.Services.AddHttpClient<StockApiService>();
 

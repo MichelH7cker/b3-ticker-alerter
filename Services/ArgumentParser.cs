@@ -1,23 +1,28 @@
-namespace B3Monitor.Services;
-
-using System.Globalization;
+using B3Monitor.Models;
 
 public static class ArgumentParser {
-    public static bool TryParseInputs(
-            string[] args, 
-            out string ticker, 
-            out decimal sell, 
-            out decimal buy
-        ) {
-        ticker = "";
-        sell = buy = 0;
+    public static bool TryParseInputs(string[] args, out List<MonitorSettings> monitorList) {
+        monitorList = new List<MonitorSettings>();
 
-        if (args.Length != 3)
+        if (args.Length == 0 || args.Length % 3 != 0) {
+            Console.WriteLine("Usage: dotnet run <ticker1> <sell1> <buy1> [<ticker2> <sell2> <buy2> ...]");
             return false;
+        }
 
-        ticker = args[0];
+        for (int i = 0; i < args.Length; i += 3) {
+            if (!decimal.TryParse(args[i + 1], out decimal sell) || 
+                !decimal.TryParse(args[i + 2], out decimal buy)) {
+                Console.WriteLine($"❌ Error: Invalid prices for {args[i]}");
+                return false;
+            }
 
-        return decimal.TryParse(args[1], NumberStyles.Any, CultureInfo.InvariantCulture, out sell) &&
-            decimal.TryParse(args[2], NumberStyles.Any, CultureInfo.InvariantCulture, out buy);
+            monitorList.Add(new MonitorSettings {
+                Ticker = args[i].ToUpper(),
+                SellPrice = sell,
+                BuyPrice = buy
+            });
+        }
+
+        return true;
     }
 }
