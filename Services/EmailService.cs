@@ -20,21 +20,31 @@ public class EmailService {
 
     public void SendAlert(string ticker, decimal price, string action) {
         try {
+            string templatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "AlertTemplate.html");
+            string htmlBody = File.ReadAllText(templatePath);
+
+            htmlBody = htmlBody.Replace("{{Ticker}}", ticker)
+                               .Replace("{{Price}}", price.ToString("F2"))
+                               .Replace("{{Action}}", action)
+                               .Replace("{{ActionClass}}", action.ToLower())
+                               .Replace("{{Time}}", DateTime.Now.ToString("HH:mm:ss"));
+
             using var client = new SmtpClient(_host, _port) {
                 Credentials = new NetworkCredential(_user, _pass),
                 EnableSsl = true
             };
 
             var mail = new MailMessage(_user, _defaultRecipient) {
-                Subject = $"B3 Alert: {ticker} {action}",
-                Body = $"Price: R$ {price:F2}. Action: {action}."
+                Subject = $"🚨 B3 Alert: {ticker} is at R$ {price:F2} ({action})",
+                Body = htmlBody,
+                IsBodyHtml = true
             };
 
             client.Send(mail);
-            Console.WriteLine($"✉️  Alert sent to {_defaultRecipient}");
-        }
-        catch (Exception ex) {
+            Console.WriteLine($"✉️  Prettier HTML Alert sent to {_defaultRecipient}");
+        } catch (Exception ex) {
             Console.WriteLine($"⚠️  Email failed: {ex.Message}");
         }
     }
+
 }
