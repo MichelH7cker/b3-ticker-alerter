@@ -41,9 +41,9 @@ public class EmailService {
             };
 
             client.Send(mail);
-            Console.WriteLine($"✉️  Prettier HTML Alert sent to {_defaultRecipient}");
+            Console.WriteLine($"Prettier HTML Alert sent to {_defaultRecipient}");
         } catch (Exception ex) {
-            Console.WriteLine($"⚠️  Email failed: {ex.Message}");
+            Console.WriteLine($"Email failed: {ex.Message}");
         }
     }
 

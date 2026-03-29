@@ -21,47 +21,56 @@ public class Worker : BackgroundService {
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
-        Console.WriteLine($"🚀 Portfolio Monitor started for {_monitors.Count} stocks...");
+        Console.WriteLine($"[INFO] Portfolio Monitor started for {_monitors.Count} stocks.");
 
-        while (!stoppingToken.IsCancellationRequested) {
-            string time = DateTime.Now.ToString("HH:mm:ss");
+        try {
+            while (!stoppingToken.IsCancellationRequested) {
+                string time = DateTime.Now.ToString("HH:mm:ss");
 
-            foreach (var stock in _monitors) {
-                try {
-                    var price = await _stockService.GetPriceAsync(stock.Ticker);
+                foreach (var stock in _monitors) {
+                    try {
+                        var price = await _stockService.GetPriceAsync(stock.Ticker);
 
-                    if (price != null) {
-                        Console.WriteLine($"[{time}] {stock.Ticker}: R$ {price:F2} | State: {stock.CurrentState}");
+                        if (price != null) {
+                            Console.WriteLine($"[{time}] {stock.Ticker}: R$ {price:F2} (Targets: Buy < {stock.BuyPrice:F2} | Sell > {stock.SellPrice:F2})");
 
-                        if (price >= stock.SellPrice) {
-                            if (stock.CurrentState != MonitorState.SellAlertSent) {
-                                _emailService.SendAlert(stock.Ticker, (decimal)price, "SELL");
-                                stock.CurrentState = MonitorState.SellAlertSent;
+                            if (price >= stock.SellPrice) {
+                                if (stock.CurrentState != MonitorState.SellAlertSent) {
+                                    Console.WriteLine($"[TRIGGER] {stock.Ticker} is high (R$ {price:F2}). Sending SELL email.");
+                                    _emailService.SendAlert(stock.Ticker, (decimal)price, "SELL");
+                                    stock.CurrentState = MonitorState.SellAlertSent;
+                                } else {
+                                    Console.WriteLine($"[STATUS] {stock.Ticker} is above SELL threshold. Email already sent.");
+                                }
+                            } else if (price <= stock.BuyPrice) {
+                                if (stock.CurrentState != MonitorState.BuyAlertSent) {
+                                    Console.WriteLine($"[TRIGGER] {stock.Ticker} is low (R$ {price:F2}). Sending BUY email.");
+                                    _emailService.SendAlert(stock.Ticker, (decimal)price, "BUY");
+                                    stock.CurrentState = MonitorState.BuyAlertSent;
+                                } else {
+                                    Console.WriteLine($"[STATUS] {stock.Ticker} is below BUY threshold. Email already sent.");
+                                }
                             } else {
-                                Console.WriteLine($"[{time}] ⏳ {stock.Ticker} is still high, but alert was already sent.");
+                                if (stock.CurrentState != MonitorState.None) {
+                                    Console.WriteLine($"[INFO] {stock.Ticker} returned to neutral zone. State Reset.");
+                                    stock.CurrentState = MonitorState.None;
+                                }
                             }
-                        } 
-                        else if (price <= stock.BuyPrice) {
-                            if (stock.CurrentState != MonitorState.BuyAlertSent) {
-                                _emailService.SendAlert(stock.Ticker, (decimal)price, "BUY");
-                                stock.CurrentState = MonitorState.BuyAlertSent;
-                            } else {
-                                Console.WriteLine($"[{time}] ⏳ {stock.Ticker} is still low, but alert was already sent.");
-                            }
-                        } 
-                        else {
-                            if (stock.CurrentState != MonitorState.None) {
-                                Console.WriteLine($"[{time}] ✅ {stock.Ticker} returned to neutral zone. Monitor reset.");
-                                stock.CurrentState = MonitorState.None;
-                            }
+                        } else {
+                            Console.WriteLine($"[WARNING] [{time}] API returned no data for {stock.Ticker}. Check symbol.");
                         }
+                    } catch (Exception ex) {
+                        Console.WriteLine($"[{time}] [ERROR] Error monitoring {stock.Ticker}: {ex.Message}");
                     }
-                } catch (Exception ex) {
-                    Console.WriteLine($"[{time}] ❌ Error monitoring {stock.Ticker}: {ex.Message}");
                 }
-            }
 
-            await Task.Delay(TimeSpan.FromMinutes(_interval), stoppingToken);
+                await Task.Delay(TimeSpan.FromMinutes(_interval), stoppingToken);
+            }
+        } catch (OperationCanceledException) {
+        
+        } finally {
+            Console.WriteLine("\n[SHUTDOWN] Signal received. Cleaning up and exiting safely.");
+            Console.WriteLine("Goodbye. End of B3 Ticker Alerter session.");
         }
     }
 }
