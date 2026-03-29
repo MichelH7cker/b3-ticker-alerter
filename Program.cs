@@ -1,60 +1,40 @@
-using System;
-using System.IO;
-using System.Net.Http;
-using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging; // This is the crucial one
 using B3Monitor.Services;
 using B3Monitor.Builders;
 
 if (!ArgumentParser.TryParseInputs(args, out string ticker, out decimal sell, out decimal buy)) {
-    Console.WriteLine("Usage: dotnet run <ticker> <sell> <buy>");
     return;
 }
 
-IConfiguration config = new ConfigurationBuilder()
-    .SetBasePath(Directory.GetCurrentDirectory())
-    .AddJsonFile("appsettings.json", optional: false)
-    .Build();
+var builder = Host.CreateApplicationBuilder(args);
 
-using HttpClient httpClient = new HttpClient();
-StockApiService stockService = new StockApiService(httpClient);
+// Filter the noisy .NET system logs
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+builder.Logging.AddFilter("System", LogLevel.Warning);
+builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 
-var emailService = new EmailBuilder()
-    .WithSmtpServer(config["EmailSettings:SmtpServer"])
-    .WithPort(int.Parse(config["EmailSettings:Port"] ?? "587"))
-    .WithCredentials(config["EmailSettings:Username"], config["EmailSettings:Password"])
-    .WithDefaultRecipient(config["EmailSettings:RecipientEmail"])
-    .Build();
+builder.Configuration["StockSettings:Ticker"] = ticker;
+builder.Configuration["StockSettings:SellPrice"] = sell.ToString();
+builder.Configuration["StockSettings:BuyPrice"] = buy.ToString();
 
-MonitorState currentState = MonitorState.None;
-int interval = int.Parse(config["StockSettings:IntervalInMinutes"] ?? "1");
-TimeSpan delay = TimeSpan.FromMinutes(interval);
+builder.Services.AddHttpClient<StockApiService>();
 
-Console.WriteLine($"\n🚀 Monitoring {ticker}... [Ctrl+C to Stop]\n");
+builder.Services.AddSingleton<EmailService>(sp => {
+    var config = sp.GetRequiredService<IConfiguration>();
+    return new EmailBuilder()
+        .WithSmtpServer(config["EmailSettings:SmtpServer"])
+        .WithPort(int.Parse(config["EmailSettings:Port"] ?? "587"))
+        .WithCredentials(config["EmailSettings:Username"], config["EmailSettings:Password"])
+        .WithDefaultRecipient(config["EmailSettings:RecipientEmail"])
+        .Build();
+});
 
-while (true) {
-    string time = DateTime.Now.ToString("HH:mm:ss");
+builder.Services.AddHostedService<Worker>();
 
-    try {
-        var price = await stockService.GetPriceAsync(ticker);
-
-        if (price != null) {
-            Console.WriteLine($"[{time}] {ticker}: R$ {price:F2} | State: {currentState}");
-
-            if (price >= sell && currentState != MonitorState.SellAlertSent) {
-                emailService.SendAlert(ticker, (decimal)price, "SELL");
-                currentState = MonitorState.SellAlertSent;
-            } else if (price <= buy && currentState != MonitorState.BuyAlertSent) {
-                emailService.SendAlert(ticker, (decimal)price, "BUY");
-                currentState = MonitorState.BuyAlertSent;
-            } else if (price > buy && price < sell && currentState != MonitorState.None) {
-                Console.WriteLine("✅ Price stabilized. Resetting monitor.");
-                currentState = MonitorState.None;
-            }
-        }
-    } catch (Exception ex) {
-        Console.WriteLine($"\n[{time}] ❌ ERROR: {ex.Message}");
-    }
-
-    await Task.Delay(delay);
-}
+var host = builder.Build();
+host.Run();
