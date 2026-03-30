@@ -77,6 +77,20 @@ The application requires an appsettings.json file in the root directory.
 }
 ```
 
+> **Password Note:** The password is the **App Password**. Check the following tutorial to get one of those
+
+### Hot to generate a Google APP Password 
+
+To send emails via Gmail's SMTP server, you must use an **App Password** rather than your primary Google password.
+These are the required steps to do this:
+
+1. Go to your [Google Account Settings](https://myaccount.google.com/).
+2. Navigate to **Security**.
+3. Ensure **2-Step Verification** is enabled (this is required to use App Passwords).
+4. Search for "App Passwords" in the top search bar.
+5. Enter a name for the app (e.g., "B3 Ticker Alerter").
+6. Copy the generated **16-character code** and paste it into the `Password` field in your `appsettings.json`.
+
 ---
 
 ## Usage
